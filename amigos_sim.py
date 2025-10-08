@@ -13,20 +13,25 @@ INITIAL_AMIGOS = 10
 AMIGO_SIZE = 2  # each amigo renders as a 2x2 block
 
 # Movement / behavior
-SPEED_RANGE = (0.6, 1.8)  # cells per tick (float; positions tracked as floats)
-DIR_VAR_RANGE = (0.01, 0.2)  # radians of random drift per tick
-BIAS_STRENGTH_RANGE = (0.0, 0.05)  # how strongly an amigo leans toward its preferred region
-REPRO_COOLDOWN_TICKS = 15  # after mating, parents wait this many ticks
-MAX_SPAWNS_PER_CELL_PER_TICK = 3  # safety to avoid explosive growth in one cell
-MAX_POP = 30000  # hard cap to keep perf reasonable
+SPEED_RANGE = (0.6, 1.8)  # cells per tick
+DIR_VAR_RANGE = (0.01, 0.2)  # radians drift per tick
+BIAS_STRENGTH_RANGE = (0.0, 0.05)  # nudge toward preferred region
+REPRO_COOLDOWN_TICKS = 15
+MAX_SPAWNS_PER_CELL_PER_TICK = 3
+MAX_POP = 30000
 
-# Lifespan
-MAX_LIFE_TICKS = 3000  # amigos die after this many ticks
+# Lifespan (per-amigo, randomized)
+LIFE_MIN, LIFE_MAX = 2500, 3500
+
+# Inheritance (mutation) stddevs
+SPEED_MUTATION_STD = 0.12  # cells/tick
+DIRVAR_MUTATION_STD = 0.015  # radians
+BIASSTR_MUTATION_STD = 0.008  # unitless
 
 # Visuals
 BG_COLOR = (0, 0, 0)
-YOUNG_COLOR = (40, 255, 80)  # starting (green-ish)
-OLD_COLOR = (255, 0, 0)  # end-of-life red
+YOUNG_COLOR = (40, 255, 80)
+OLD_COLOR = (255, 0, 0)
 HUD_COLOR = (220, 220, 220)
 FPS = 60
 
@@ -36,21 +41,22 @@ EDGE_MODE = "wrap"
 
 # -------------------- Utility --------------------
 def angle_wrap(a: float) -> float:
-    """Wrap angle to [-pi, pi)."""
     return (a + math.pi) % (2 * math.pi) - math.pi
 
 
+def clamp(v, lo, hi):
+    return lo if v < lo else hi if v > hi else v
+
+
 def random_pref():
-    # Some amigos like regions; others neutral.
     return random.choices(
         population=["left", "right", "top", "bottom", "center", "none"],
-        weights=[1, 1, 1, 1, 1, 3],  # more 'none' so not all are biased
+        weights=[1, 1, 1, 1, 1, 3],
         k=1,
     )[0]
 
 
 def target_for_pref(pref: str):
-    # Returns an (x, y) "attractor" in the grid for a preference
     if pref == "left":
         return (GRID_W * 0.20, GRID_H * 0.50)
     if pref == "right":
@@ -65,7 +71,7 @@ def target_for_pref(pref: str):
 
 
 def lerp_color(c0, c1, t: float):
-    t = max(0.0, min(1.0, t))
+    t = 0.0 if t < 0.0 else 1.0 if t > 1.0 else t
     return (
         int(c0[0] + (c1[0] - c0[0]) * t),
         int(c0[1] + (c1[1] - c0[1]) * t),
@@ -75,24 +81,38 @@ def lerp_color(c0, c1, t: float):
 
 # -------------------- Amigo --------------------
 class Amigo:
-    __slots__ = ("x", "y", "theta", "speed", "dir_var", "bias", "bias_strength", "cooldown", "age")
+    __slots__ = ("x", "y", "theta", "speed", "dir_var", "bias", "bias_strength", "cooldown", "age", "max_life")
 
-    def __init__(self, x=None, y=None):
+    def __init__(
+        self,
+        x=None,
+        y=None,
+        *,
+        speed=None,
+        dir_var=None,
+        bias_strength=None,
+        bias=None,
+        max_life=None,
+    ):
         self.x = random.uniform(0, GRID_W) if x is None else x
         self.y = random.uniform(0, GRID_H) if y is None else y
         self.theta = random.uniform(-math.pi, math.pi)
-        self.speed = random.uniform(*SPEED_RANGE)
-        self.dir_var = random.uniform(*DIR_VAR_RANGE)
-        self.bias = random_pref()
-        self.bias_strength = random.uniform(*BIAS_STRENGTH_RANGE)
+
+        # Traits (random if not provided)
+        self.speed = speed if speed is not None else random.uniform(*SPEED_RANGE)
+        self.dir_var = dir_var if dir_var is not None else random.uniform(*DIR_VAR_RANGE)
+        self.bias_strength = bias_strength if bias_strength is not None else random.uniform(*BIAS_STRENGTH_RANGE)
+        self.bias = bias if bias is not None else random_pref()
+
         self.cooldown = 0
-        self.age = 0  # ticks alive
+        self.age = 0
+        self.max_life = max_life if max_life is not None else random.randint(LIFE_MIN, LIFE_MAX)
 
     def step(self):
-        # 1) random drift
+        # Random drift
         self.theta = angle_wrap(self.theta + random.gauss(0, self.dir_var))
 
-        # 2) side preference (small nudge toward target)
+        # Side preference nudge
         tgt = target_for_pref(self.bias)
         if tgt is not None and self.bias_strength > 0:
             desired = math.atan2(tgt[1] - self.y, tgt[0] - self.x)
@@ -105,7 +125,6 @@ class Amigo:
 
         # Edges
         if EDGE_MODE == "wrap":
-            # wrap the *origin* (top-left) of the amigo square
             if self.x < 0:
                 self.x += GRID_W
             if self.x >= GRID_W:
@@ -114,7 +133,7 @@ class Amigo:
                 self.y += GRID_H
             if self.y >= GRID_H:
                 self.y -= GRID_H
-        else:  # bounce with size awareness
+        else:  # bounce size-aware
             bounced = False
             if self.x < 0 or self.x > GRID_W - AMIGO_SIZE:
                 self.theta = angle_wrap(math.pi - self.theta)
@@ -126,24 +145,20 @@ class Amigo:
                 self.x = min(max(self.x, 0), GRID_W - AMIGO_SIZE - 1e-6)
                 self.y = min(max(self.y, 0), GRID_H - AMIGO_SIZE - 1e-6)
 
-        # Cooldown tick
         if self.cooldown > 0:
             self.cooldown -= 1
 
-        # Age tick
         self.age += 1
 
     @property
     def dead(self) -> bool:
-        return self.age >= MAX_LIFE_TICKS
+        return self.age >= self.max_life
 
     @property
     def cell(self):
-        # top-left pixel of the amigo's 2x2 footprint
         return int(self.x) % GRID_W, int(self.y) % GRID_H
 
     def covered_cells(self):
-        # all pixels covered by this amigo (wrap-safe)
         x0, y0 = self.cell
         cells = []
         for dx in range(AMIGO_SIZE):
@@ -152,8 +167,7 @@ class Amigo:
         return cells
 
     def deflect_after_mate(self):
-        # Change direction to something noticeably different
-        turn = random.uniform(math.pi / 2, math.pi)  # 90° to 180°
+        turn = random.uniform(math.pi / 2, math.pi)
         if random.random() < 0.5:
             turn = -turn
         self.theta = angle_wrap(self.theta + turn)
@@ -167,6 +181,36 @@ class Simulation:
 
     def reset(self, n=INITIAL_AMIGOS):
         self.__init__(n)
+
+    def _make_child_from_parents(self, p1: Amigo, p2: Amigo, x: float, y: float) -> Amigo:
+        # Average traits + small Gaussian mutation, then clamp to ranges
+        speed = clamp(
+            ((p1.speed + p2.speed) * 0.5) + random.gauss(0, SPEED_MUTATION_STD),
+            *SPEED_RANGE,
+        )
+        dir_var = clamp(
+            ((p1.dir_var + p2.dir_var) * 0.5) + random.gauss(0, DIRVAR_MUTATION_STD),
+            *DIR_VAR_RANGE,
+        )
+        bias_strength = clamp(
+            ((p1.bias_strength + p2.bias_strength) * 0.5) + random.gauss(0, BIASSTR_MUTATION_STD),
+            *BIAS_STRENGTH_RANGE,
+        )
+        # Bias preference: inherit from a random parent (no averaging)
+        bias = random.choice([p1.bias, p2.bias])
+
+        # New amigo gets its own randomized lifespan
+        max_life = random.randint(LIFE_MIN, LIFE_MAX)
+
+        return Amigo(
+            x=x + random.uniform(-0.15, 0.15),
+            y=y + random.uniform(-0.15, 0.15),
+            speed=speed,
+            dir_var=dir_var,
+            bias_strength=bias_strength,
+            bias=bias,
+            max_life=max_life,
+        )
 
     def step(self):
         # Move all amigos
@@ -191,14 +235,14 @@ class Simulation:
                     pairs.append((q.popleft(), q.popleft()))
 
                 for i, j in pairs:
-                    # Child at this cell with fresh random traits
+                    # Child inherits averaged traits (+ small variance)
+                    p1, p2 = self.amigos[i], self.amigos[j]
                     x, y = cell
-                    child = Amigo(x + random.uniform(-0.15, 0.15), y + random.uniform(-0.15, 0.15))
+                    child = self._make_child_from_parents(p1, p2, x, y)
                     new_amigos.append(child)
 
-                    # Parents: set cooldown and change their directions
-                    for p_idx in (i, j):
-                        p = self.amigos[p_idx]
+                    # Parents: cooldown + direction deflection
+                    for p in (p1, p2):
                         p.cooldown = REPRO_COOLDOWN_TICKS
                         p.deflect_after_mate()
 
@@ -216,20 +260,15 @@ class Simulation:
 
 # -------------------- Rendering --------------------
 def draw_rect_wrap(screen, color, x, y, w, h):
-    """Draw a rect that wraps seamlessly across screen edges."""
-    # primary
     pygame.draw.rect(screen, color, pygame.Rect(x, y, w, h))
-    # wrap horizontally
     if x + w > GRID_W:
         pygame.draw.rect(screen, color, pygame.Rect(x - GRID_W, y, w, h))
     if x < 0:
         pygame.draw.rect(screen, color, pygame.Rect(x + GRID_W, y, w, h))
-    # wrap vertically
     if y + h > GRID_H:
         pygame.draw.rect(screen, color, pygame.Rect(x, y - GRID_H, w, h))
     if y < 0:
         pygame.draw.rect(screen, color, pygame.Rect(x, y + GRID_H, w, h))
-    # corners if both
     if x + w > GRID_W and y + h > GRID_H:
         pygame.draw.rect(screen, color, pygame.Rect(x - GRID_W, y - GRID_H, w, h))
     if x + w > GRID_W and y < 0:
@@ -241,23 +280,17 @@ def draw_rect_wrap(screen, color, x, y, w, h):
 
 
 def color_for_amigo(a: Amigo):
-    # t=0 -> young color; t=1 -> old color (red)
-    t = a.age / MAX_LIFE_TICKS
-    t = 0.0 if t < 0.0 else (1.0 if t > 1.0 else t)
+    # Age fraction based on *that amigo's* max life
+    t = a.age / max(1, a.max_life)
     col = lerp_color(YOUNG_COLOR, OLD_COLOR, t)
-
-    # Optional tiny pulse if recently mated (keeps your original "feedback" feel)
     if a.cooldown > 0:
-        # brighten slightly without changing hue much
         col = tuple(min(255, int(c * 1.1 + 10)) for c in col)
-
     return col
 
 
-def draw(sim: Simulation, screen: pygame.Surface):
+def draw(sim: Simulation, screen: pygame.Surface, *, extinctions: int, booms: int):
     screen.fill(BG_COLOR)
 
-    # Draw each amigo as a 2x2 rect. With wrap mode, draw duplicates if straddling edges.
     for a in sim.amigos:
         x, y = a.cell
         col = color_for_amigo(a)
@@ -272,19 +305,26 @@ def draw(sim: Simulation, screen: pygame.Surface):
     pygame.draw.rect(screen, HUD_COLOR, (10, 10, 200, 6), 1)
     pygame.draw.rect(screen, HUD_COLOR, (10, 10, bar_w, 6))
     font = pygame.font.SysFont("consolas", 14)
-    info = font.render(f"tick: {sim.tick:,}  pop: {pop:,}", True, HUD_COLOR)
-    screen.blit(info, (10, 22))
+    info1 = font.render(f"tick: {sim.tick:,}  pop: {pop:,}", True, HUD_COLOR)
+    screen.blit(info1, (10, 22))
+    info2 = font.render(f"extinctions: {extinctions:,}   booms: {booms:,}", True, HUD_COLOR)
+    screen.blit(info2, (10, 40))
 
 
 # -------------------- Main --------------------
 def main():
     pygame.init()
     screen = pygame.display.set_mode((GRID_W, GRID_H))
-    pygame.display.set_caption("Amigos — 500x500 life (2x2, lifespan & aging)")
+    pygame.display.set_caption("Amigos — 500x500 life (2x2, per-amigo lifespan & inheritance)")
     clock = pygame.time.Clock()
     font = pygame.font.SysFont("consolas", 14)
 
     sim = Simulation(INITIAL_AMIGOS)
+
+    # Run-long counters
+    extinctions = 0  # times population dropped to 0 (auto-reset)
+    booms = 0  # times population reached MAX_POP (auto-reset)
+
     paused = False
     running = True
 
@@ -298,6 +338,7 @@ def main():
                 elif e.key == pygame.K_SPACE:
                     paused = not paused
                 elif e.key == pygame.K_r:
+                    # manual reset: do NOT affect counters
                     sim.reset(INITIAL_AMIGOS)
                 elif e.key == pygame.K_s:
                     path = f"amigos_{sim.tick:07d}.png"
@@ -306,8 +347,15 @@ def main():
 
         if not paused:
             sim.step()
+            # Auto-reset conditions with counters
+            if len(sim.amigos) == 0:
+                extinctions += 1
+                sim.reset(INITIAL_AMIGOS)
+            elif len(sim.amigos) >= MAX_POP:
+                booms += 1
+                sim.reset(INITIAL_AMIGOS)
 
-        draw(sim, screen)
+        draw(sim, screen, extinctions=extinctions, booms=booms)
 
         if paused:
             txt = font.render("PAUSED (space to continue)", True, (255, 220, 100))
