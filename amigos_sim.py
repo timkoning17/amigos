@@ -787,6 +787,8 @@ def handle_button_click(btn, sim, paused):
 
         if btn.tag == "Food":
             FOOD_BACKGROUND_BURST = max(0, FOOD_BACKGROUND_BURST + sign * 1)
+        elif btn.tag == "Start":
+            INITIAL_AMIGOS = max(1, INITIAL_AMIGOS + sign * 1)
         elif btn.tag == "Meta":
             BASE_METABOLISM = max(0.0, round(BASE_METABOLISM + sign * delta, 4))
         elif btn.tag == "Move":
