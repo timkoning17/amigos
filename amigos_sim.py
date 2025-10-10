@@ -751,7 +751,7 @@ def build_config(font):
         y += btn_h + row_gap
 
     # Build rows with verbose labels
-    add_row("Food background spawn (burst)", f"{FOOD_BACKGROUND_BURST}", "Food")
+    add_row("Food spawn", f"{FOOD_BACKGROUND_BURST}", "Food")
     add_row("Base metabolism", f"{BASE_METABOLISM:.4f}", "Meta")
     add_row("Move cost factor", f"{MOVE_COST_FACTOR:.4f}", "Move")
     add_row("Amigo size (px)", f"{AMIGO_SIZE}", "Size")
