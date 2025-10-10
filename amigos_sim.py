@@ -1,17 +1,26 @@
 # amigos_sim.py
 import math
+import os
 import random
 from collections import defaultdict, deque
 
 import numpy as np
 import pygame
 
+# -------------------- Display / Pi --------------------
+# HyperPixel 4.0 resolution
+DISPLAY_W, DISPLAY_H = 800, 480
+
+# Set this True on the Pi for kiosk fullscreen; False on desktop for a window
+FULLSCREEN_ON_PI = True
+
 # -------------------- Config --------------------
-GRID_W, GRID_H = 1000, 1000
-INITIAL_AMIGOS = 20
+# Match the sim grid to the HyperPixel screen so it fills the display.
+GRID_W, GRID_H = DISPLAY_W, DISPLAY_H
+INITIAL_AMIGOS = 50
 
 AMIGO_SIZE = 4  # visual size in pixels per amigo
-COLLISION_SIZE = 10  # fixed hitbox size for collisions/mating
+COLLISION_SIZE = 4  # fixed hitbox size for collisions/mating
 HITBOX_SIZE = 4  # footprint for food consumption
 
 # Movement / behavior
@@ -20,7 +29,7 @@ DIR_VAR_RANGE = (0.01, 0.2)  # radians drift per tick
 BIAS_STRENGTH_RANGE = (0.0, 0.01)  # nudge toward preferred region
 REPRO_COOLDOWN_TICKS = 15
 MAX_SPAWNS_PER_CELL_PER_TICK = 3
-MAX_POP = 5000
+MAX_POP = 30000
 
 # Lifespan (per-amigo, randomized)
 LIFE_MIN, LIFE_MAX = 2500, 10000
@@ -149,23 +158,6 @@ def brighten_color(c, amount: float):
     g = int(g + (255 - g) * amount)
     b = int(b + (255 - b) * amount)
     return (min(255, r), min(255, g), min(255, b))
-
-
-# --- Resizable window scaling helpers ---
-def compute_scale_and_offset(window, base_w=GRID_W, base_h=GRID_H):
-    ww, wh = window.get_size()
-    sx = ww / base_w
-    sy = wh / base_h
-    scale = min(sx, sy) if ww and wh else 1.0
-    draw_w = int(base_w * scale)
-    draw_h = int(base_h * scale)
-    ox = (ww - draw_w) // 2
-    oy = (wh - draw_h) // 2
-    return scale, ox, oy
-
-
-def to_sim_coords(mx, my, scale, ox, oy):
-    return (mx - ox) / scale, (my - oy) / scale
 
 
 # --- Runtime tuning (globals + helpers) --------------------------------
@@ -329,8 +321,6 @@ class Amigo:
         self.x = random.uniform(0, GRID_W) if x is None else x
         self.y = random.uniform(0, GRID_H) if y is None else y
         self.theta = random.uniform(-math.pi, math.pi)
-
-        # Traits (random if not provided)
         self.speed = speed if speed is not None else random.uniform(*SPEED_RANGE)
         self.dir_var = (
             dir_var if dir_var is not None else random.uniform(*DIR_VAR_RANGE)
@@ -341,14 +331,11 @@ class Amigo:
             else random.uniform(*BIAS_STRENGTH_RANGE)
         )
         self.bias = bias if bias is not None else random_pref()
-
         self.cooldown = 0
         self.age = 0
         self.max_life = (
             max_life if max_life is not None else random.randint(LIFE_MIN, LIFE_MAX)
         )
-
-        # Energy
         self.energy_max = (
             energy_max if energy_max is not None else random.uniform(*ENERGY_MAX_RANGE)
         )
@@ -359,21 +346,14 @@ class Amigo:
         )
 
     def step(self, food: "FoodField"):
-        # Random drift
         self.theta = angle_wrap(self.theta + random.gauss(0, self.dir_var))
-
-        # Side preference nudge
         tgt = target_for_pref(self.bias)
         if tgt is not None and self.bias_strength > 0:
             desired = math.atan2(tgt[1] - self.y, tgt[0] - self.x)
             delta = angle_wrap(desired - self.theta)
             self.theta = angle_wrap(self.theta + self.bias_strength * delta)
-
-        # Integrate position
         self.x += self.speed * math.cos(self.theta)
         self.y += self.speed * math.sin(self.theta)
-
-        # Edges
         if EDGE_MODE == "wrap":
             if self.x < 0:
                 self.x += GRID_W
@@ -383,7 +363,7 @@ class Amigo:
                 self.y += GRID_H
             if self.y >= GRID_H:
                 self.y -= GRID_H
-        else:  # bounce size-aware
+        else:
             bounced = False
             if self.x < 0 or self.x > GRID_W - AMIGO_SIZE:
                 self.theta = angle_wrap(math.pi - self.theta)
@@ -394,19 +374,13 @@ class Amigo:
             if bounced:
                 self.x = min(max(self.x, 0), GRID_W - AMIGO_SIZE - 1e-6)
                 self.y = min(max(self.y, 0), GRID_H - AMIGO_SIZE - 1e-6)
-
-        # Metabolic costs
         self.energy -= BASE_METABOLISM
         self.energy -= MOVE_COST_FACTOR * self.speed
         if self.cooldown > 0:
             self.cooldown -= 1
-
-        # Eat if any food under the footprint
         gained = food.consume_at_any(self.covered_cells())
         if gained > 0.0:
             self.energy = min(self.energy + gained, self.energy_max)
-
-        # Age tick
         self.age += 1
 
     @property
@@ -430,7 +404,6 @@ class Amigo:
         return cells
 
     def collision_cells(self):
-        """Cells used for collision/mating footprint."""
         x0, y0 = self.cell
         cells = []
         for dx in range(COLLISION_SIZE):
@@ -451,23 +424,16 @@ class Simulation:
         self.tick = 0
         self.amigos = [Amigo() for _ in range(init_n)]
         self.food = FoodField()
-
-        # blips (x, y, color, ttl)
         self.death_blips = []
         self.birth_blips = []
-
-        # death counters
         self.died_age_total = 0
         self.died_starve_total = 0
         self.died_age_last = 0
         self.died_starve_last = 0
-
-        # birth counters
-        self.births_total = 0  # total births this session/run container
-        self.births_run = 0  # births since last reset (boom/extinction/manual)
+        self.births_total = 0
+        self.births_run = 0
 
     def reset(self, n=INITIAL_AMIGOS):
-        # Full reset
         self.__init__(n)
 
     def _mutate_with_bias(self, mean, small_std, big_std, rng):
@@ -508,13 +474,11 @@ class Simulation:
         )
         bias = random.choice([p1.bias, p2.bias])
         max_life = random.randint(LIFE_MIN, LIFE_MAX)
-
         emax = clamp(
             (p1.energy_max + p2.energy_max) * 0.5 + random.gauss(0, 4.0),
             *ENERGY_MAX_RANGE,
         )
-        child_energy = 50.0  # fixed start energy for easier debugging
-
+        child_energy = 50.0
         return Amigo(
             x=x + random.uniform(-0.15, 0.15),
             y=y + random.uniform(-0.15, 0.15),
@@ -528,25 +492,19 @@ class Simulation:
         )
 
     def step(self):
-        # reset per-tick death counters (births_run persists until reset)
         self.died_age_last = 0
         self.died_starve_last = 0
-
-        # Background food spawn
         if self.tick % FOOD_BACKGROUND_PERIOD == 0:
             self.food.random_spawn(FOOD_BACKGROUND_BURST)
 
-        # Move all amigos
         for a in self.amigos:
             a.step(self.food)
 
-        # Collision groups by pixel using FIXED hitbox
         cells = defaultdict(list)
         for idx, a in enumerate(self.amigos):
             for c in a.collision_cells():
                 cells[c].append(idx)
 
-        # Handle matings (now require energy)
         new_amigos = []
         for cell, idxs in cells.items():
             eligible = [
@@ -560,24 +518,19 @@ class Simulation:
                 q = deque(eligible)
                 while len(q) >= 2 and len(pairs) < MAX_SPAWNS_PER_CELL_PER_TICK:
                     pairs.append((q.popleft(), q.popleft()))
-
                 for i, j in pairs:
                     p1, p2 = self.amigos[i], self.amigos[j]
                     x, y = cell
-
                     if p1.energy < REPRO_ENERGY_COST or p2.energy < REPRO_ENERGY_COST:
                         continue
                     p1.energy -= REPRO_ENERGY_COST
                     p2.energy -= REPRO_ENERGY_COST
-
                     child = self._make_child_from_parents(p1, p2, x, y)
                     new_amigos.append(child)
-
                     for p in (p1, p2):
                         p.cooldown = REPRO_COOLDOWN_TICKS
                         p.deflect_after_mate()
 
-        # Add babies (respect MAX_POP) and count births for total + this run
         if new_amigos:
             room = MAX_POP - len(self.amigos)
             if room > 0:
@@ -586,13 +539,10 @@ class Simulation:
                 self.amigos.extend(babies)
                 self.births_total += babies_added
                 self.births_run += babies_added
-
-                # add a bright, short-lived dot at each newborn's position
                 if SHOW_BIRTH_BLIPS:
                     for b in babies:
                         self.birth_blips.append([b.x, b.y, BIRTH_TTL])
 
-        # Cull the dead with cause tracking
         survivors = []
         for a in self.amigos:
             age_dead = a.age >= a.max_life
@@ -612,7 +562,6 @@ class Simulation:
                 survivors.append(a)
         self.amigos = survivors
 
-        # decay death blips
         if self.death_blips:
             new_blips = []
             for x, y, col, ttl in self.death_blips:
@@ -621,7 +570,6 @@ class Simulation:
                     new_blips.append([x, y, col, ttl])
             self.death_blips = new_blips
 
-        # decay birth blips
         if self.birth_blips:
             new_b = []
             for x, y, ttl in self.birth_blips:
@@ -655,37 +603,30 @@ def draw_rect_wrap(screen, color, x, y, w, h):
 
 
 def draw_amigo_with_outline(screen, fill, x, y, size):
-    """Draw amigo with optional shadow/outline; auto-skip bulky styling for tiny amigos."""
     if size <= 1:
         draw_rect_wrap(screen, fill, x, y, size, size)
         return
-
     if SHOW_SHADOW and SHADOW_OFFSET > 0:
         draw_rect_wrap(
             screen, SHADOW_COLOR, x + SHADOW_OFFSET, y + SHADOW_OFFSET, size, size
         )
-
     if SHOW_OUTLINE:
         t = max(1, OUTLINE_THICKNESS)
         draw_rect_wrap(screen, OUTLINE_COLOR, x - t, y - t, size + 2 * t, size + 2 * t)
-
     draw_rect_wrap(screen, fill, x, y, size, size)
 
 
 def color_for_amigo(a: Amigo):
     t = a.age / max(1, a.max_life)
     r, g, b = lerp_color(YOUNG_COLOR, OLD_COLOR, t)
-
     if a.energy < a.energy_max * 0.25:
         r = int(r * (0.80 + 0.20 * MIN_SAT))
         g = int(g * (0.75 + 0.25 * MIN_SAT))
         b = int(b * (0.75 + 0.25 * MIN_SAT))
-
     if a.cooldown > 0:
         r = min(255, int(r * 1.08 + 12))
         g = min(255, int(g * 1.08 + 12))
         b = min(255, int(b * 1.08 + 12))
-
     return brighten_color((r, g, b), VIS_BRIGHTEN)
 
 
@@ -693,15 +634,12 @@ def draw_graph(screen, series, x, y, w, h, color=GRAPH_LINE):
     pygame.draw.rect(screen, GRAPH_BG, pygame.Rect(x, y, w, h), border_radius=6)
     if len(series) < 2:
         return
-
     s = series[-GRAPH_HISTORY:]
     maxv = max(1, max(s))
     minv = 0
-
     n = len(s)
     prev_px = None
     prev_py = None
-
     for i, v in enumerate(s):
         px = x + int(i * (w - 1) / (n - 1))
         py = y + h - 1 - int((v - minv) / (maxv - minv) * (h - 1))
@@ -788,12 +726,9 @@ def draw(
     history,
 ):
     screen.fill(BG_COLOR)
-
     sim.food.draw(screen)
-
     if SHOW_DEATH_BLIPS:
         draw_death_blips(screen, sim.death_blips)
-
     for a in sim.amigos:
         x, y = a.cell
         col = color_for_amigo(a)
@@ -816,8 +751,6 @@ def draw(
                     pygame.Rect(x - t, y - t, AMIGO_SIZE + 2 * t, AMIGO_SIZE + 2 * t),
                 )
             pygame.draw.rect(screen, col, pygame.Rect(x, y, AMIGO_SIZE, AMIGO_SIZE))
-
-    # draw births ON TOP of amigos (once per frame)
     if SHOW_BIRTH_BLIPS:
         draw_birth_blips(screen, sim.birth_blips)
 
@@ -858,7 +791,6 @@ def draw(
         ),
         (10, 94),
     )
-    # Births HUD: total and this run (since last reset)
     screen.blit(
         font.render(f"births total: {sim.births_total:,}", True, HUD_COLOR), (10, 112)
     )
@@ -866,68 +798,57 @@ def draw(
         font.render(f"births (this run): {sim.births_run:,}", True, HUD_COLOR),
         (10, 130),
     )
-
-    # Graph (population over time)
     draw_graph(screen, history, x=10, y=150, w=260, h=70)
 
-    # --- Tuner HUD (runtime-adjustable props) ---
-    lines = []
+    # Tuner HUD
+    y0 = 230
     for i, (name, getter, _setter, _s, _bs, fmt) in enumerate(TUNABLES):
         prefix = ">" if i == tune_idx else " "
-        lines.append(f"{prefix} [{i+1}] {name}: {fmt(getter())}")
-    y0 = 230  # adjust if it overlaps UI on your screen
-    for i, s in enumerate(lines):
-        screen.blit(font.render(s, True, HUD_COLOR), (10, y0 + i * 18))
+        screen.blit(
+            font.render(f"{prefix} [{i+1}] {name}: {fmt(getter())}", True, HUD_COLOR),
+            (10, y0 + i * 18),
+        )
 
 
-# -------------------- Main (RESIZABLE + scaling) --------------------
+# -------------------- Main (HyperPixel fullscreen) --------------------
 def main():
     pygame.init()
-    global tune_idx  # we change this via hotkeys
 
-    # OS window: resizable
-    window = pygame.display.set_mode((GRID_W, GRID_H), pygame.RESIZABLE)
-    pygame.display.set_caption(
-        "Amigos — energy, food, biased mutation, graph, interactions"
-    )
+    # Optional: on Pi, these can help. Comment out if your env doesn't need them.
+    # os.environ.setdefault("SDL_VIDEODRIVER", "kmsdrm")  # Pi OS Bullseye/Bookworm
+    # os.environ.setdefault("SDL_FBDEV", "/dev/fb0")      # Legacy fbdev fallback
 
-    # Fixed-resolution surface for sim logic/drawing
-    sim_surface = pygame.Surface((GRID_W, GRID_H)).convert()
+    flags = pygame.FULLSCREEN if FULLSCREEN_ON_PI else 0
+    window = pygame.display.set_mode((DISPLAY_W, DISPLAY_H), flags)
+    pygame.display.set_caption("Amigos — HyperPixel 800x480")
+
+    # Hide mouse on kiosk display (toggle as you like)
+    pygame.mouse.set_visible(True)
+
+    # We render directly to the window—no scaling layer needed
+    screen = window
 
     clock = pygame.time.Clock()
-    font = pygame.font.SysFont("consolas", 14)
-
     sim = Simulation(INITIAL_AMIGOS)
 
     extinctions = 0
     booms = 0
-
     run_peak = len(sim.amigos)
     peak_sum = 0
     run_count = 0
     avg_peak = 0.0
-
     pop_history = []
-
     paused = False
     running = True
 
     while running:
-        # Recompute scale/offset each frame (in case the window changed)
-        scale, ox, oy = compute_scale_and_offset(window)
-        mx_win, my_win = pygame.mouse.get_pos()
-        mx, my = to_sim_coords(mx_win, my_win, scale, ox, oy)
-
+        mx, my = pygame.mouse.get_pos()
         for e in pygame.event.get():
             if e.type == pygame.QUIT:
                 running = False
-            elif e.type == pygame.VIDEORESIZE:
-                # keep window resizable with the new size
-                window = pygame.display.set_mode((e.w, e.h), pygame.RESIZABLE)
             elif e.type == pygame.KEYDOWN:
                 mods = pygame.key.get_mods()
                 big = bool(mods & pygame.KMOD_SHIFT)
-
                 if e.key in (pygame.K_ESCAPE, pygame.K_q):
                     running = False
                 elif e.key == pygame.K_SPACE:
@@ -935,16 +856,14 @@ def main():
                 elif e.key == pygame.K_r:
                     sim.reset(INITIAL_AMIGOS)
                     run_peak = len(sim.amigos)
-                    pop_history = []  # reset graph on manual reset
+                    pop_history = []
                 elif e.key == pygame.K_s:
                     path = f"amigos_{sim.tick:07d}.png"
-                    pygame.image.save(sim_surface, path)  # save native-res frame
+                    pygame.image.save(screen, path)
                     print(f"Saved {path}")
                 elif e.key == pygame.K_k:
-                    # Wipe out 20% of the current population at random
                     wipe_fraction(sim, 0.20)
 
-                # --- Tuner selection: 1..5 ---
                 elif e.key in (
                     pygame.K_1,
                     pygame.K_2,
@@ -952,25 +871,23 @@ def main():
                     pygame.K_4,
                     pygame.K_5,
                 ):
+                    global tune_idx
                     tune_idx = min(max(e.key - pygame.K_1, 0), len(TUNABLES) - 1)
-
-                # --- Tuner adjust: Left/Right or -/=  (hold Shift for bigger step) ---
                 elif e.key in (pygame.K_LEFT, pygame.K_MINUS):
                     tune_adjust(tune_idx, -1, big=big)
                 elif e.key in (pygame.K_RIGHT, pygame.K_EQUALS, pygame.K_PLUS):
                     tune_adjust(tune_idx, +1, big=big)
 
             elif e.type == pygame.MOUSEBUTTONDOWN:
-                if e.button == 1:
+                if e.button == 1:  # left: add food clump
                     sim.food.scatter(
                         mx, my, FOOD_CLUMP_LEFT_CLICK, FOOD_RADIUS_ON_CLICK
                     )
-                elif e.button == 3:
+                elif e.button == 3:  # right: kill burst
                     kill_burst(sim, mx, my)
 
         if not paused:
             sim.step()
-
             pop_now = len(sim.amigos)
             pop_history.append(pop_now)
             if len(pop_history) > GRAPH_HISTORY:
@@ -978,7 +895,6 @@ def main():
             if pop_now > run_peak:
                 run_peak = pop_now
 
-            # Auto-reset outcomes
             if pop_now == 0:
                 extinctions += 1
                 peak_sum += run_peak
@@ -986,7 +902,7 @@ def main():
                 avg_peak = peak_sum / run_count
                 sim.reset(INITIAL_AMIGOS)
                 run_peak = len(sim.amigos)
-                pop_history = []  # reset graph after extinction
+                pop_history = []
             elif pop_now >= MAX_POP:
                 booms += 1
                 peak_sum += run_peak
@@ -994,12 +910,11 @@ def main():
                 avg_peak = peak_sum / run_count
                 sim.reset(INITIAL_AMIGOS)
                 run_peak = len(sim.amigos)
-                pop_history = []  # reset graph after boom
+                pop_history = []
 
-        # Draw to sim surface at native resolution
         draw(
             sim,
-            sim_surface,
+            screen,
             extinctions=extinctions,
             booms=booms,
             run_peak=run_peak,
@@ -1007,18 +922,10 @@ def main():
             history=pop_history,
         )
 
-        # Optional inspector while paused (draw on sim surface so it scales correctly)
         if paused and sim.amigos:
             nearest = find_nearest(sim.amigos, mx, my, max_dist=20)
             if nearest:
-                draw_inspector(sim_surface, nearest, mx, my)
-
-        # Scale/letterbox into OS window
-        window.fill(BG_COLOR)
-        draw_w = int(GRID_W * scale)
-        draw_h = int(GRID_H * scale)
-        scaled = pygame.transform.smoothscale(sim_surface, (draw_w, draw_h))
-        window.blit(scaled, (ox, oy))
+                draw_inspector(screen, nearest, mx, my)
 
         pygame.display.flip()
         clock.tick(FPS)
@@ -1061,7 +968,6 @@ def kill_burst(sim: Simulation, cx, cy):
 
 
 def wipe_fraction(sim: Simulation, frac: float):
-    """Remove a random fraction of amigos without affecting counters/blips."""
     n = len(sim.amigos)
     k = int(n * max(0.0, min(1.0, float(frac))))
     if k <= 0:
