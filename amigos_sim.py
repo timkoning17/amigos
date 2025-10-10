@@ -1,5 +1,5 @@
 # amigos_sim.py — HyperPixel portrait 480x800
-# Slim left-edge controls, hidden until tapped
+# Bottom drawer config panel with visible labels
 
 import math
 import random
@@ -626,11 +626,9 @@ def draw_death_blips(screen, blips):
                 )
 
 
-# -------------------- Slim Left-Edge Controls (Hidden by default) --------------------
-CTRL_VISIBLE = False  # toggled by top-left icon
-CTRL_W = 48  # very slim
-CTRL_X = 0
-CTRL_MARGIN = 6
+# -------------------- Bottom Drawer Controls (Hidden by default) --------------------
+CTRL_VISIBLE = False  # toggled by small button near bottom-left
+PANEL_H = 132  # height of the bottom drawer
 CTRL_BG = (16, 22, 28)
 CTRL_LINE = (40, 48, 56)
 BTN_BG = (40, 48, 56)
@@ -694,7 +692,6 @@ def draw_icon(surf, name, rect, color):
         lid = pygame.Rect(0, 0, int(w * 0.60), int(h * 0.12))
         lid.center = (cx, bin_rect.top - 5)
         pygame.draw.rect(surf, color, lid)
-        # handle
         pygame.draw.line(surf, CTRL_BG, (cx, lid.top), (cx, lid.top + 4), width=2)
     elif name == "controls":  # sliders icon
         x0 = rect.left + int(w * 0.28)
@@ -706,70 +703,75 @@ def draw_icon(surf, name, rect, color):
 
 
 def build_controls(font):
-    """Create the left-edge control buttons (small)."""
+    """
+    Create bottom-drawer controls.
+    Always includes a small 'controls' toggle button near bottom-left.
+    When drawer visible, shows labeled rows with +/- and icon-only actions.
+    """
     buttons = []
+    labels = []  # list of (surface, topleft) to draw text labels
 
-    # Controls toggle (always visible, top-left)
-    toggle_rect = pygame.Rect(
-        CTRL_X + CTRL_MARGIN, CTRL_MARGIN, CTRL_W - 2 * CTRL_MARGIN, 32
-    )
+    # Toggle button (always visible) — small square above the panel area
+    t_size = 36
+    toggle_rect = pygame.Rect(8, DISPLAY_H - PANEL_H - t_size - 8, t_size, t_size)
     buttons.append(Button(toggle_rect, "toggle", tag="controls", icon="controls"))
 
     if not CTRL_VISIBLE:
-        return buttons  # only the toggle is drawn/active
+        return buttons, labels
 
-    y = toggle_rect.bottom + CTRL_MARGIN + 4
-    x = CTRL_X + CTRL_MARGIN
-    bw = CTRL_W - 2 * CTRL_MARGIN
-    row_h = 18
-    gap = 6
+    # Drawer layout
+    panel_top = DISPLAY_H - PANEL_H
+    margin_x = 10
+    margin_y = 8
+    col_gap = 10
+    row_gap = 6
 
-    def label(text):
-        nonlocal y
-        surf = font.render(text, True, LBL_FG)
-        rect = surf.get_rect(topleft=(x, y))
-        return surf, rect
+    # Columns: 5 labeled params on the left, actions on the right
+    # We'll make each param a small block with label + [-] [+]
+    col_w = 80
+    btn_h = 26
+    label_h = 16
 
-    def inc_dec_rows(tag):
-        nonlocal y
-        # label row
-        lbl_surf, lbl_rect = label(tag)
-        # buttons row
-        y = lbl_rect.bottom + 2
-        b_h = 22
-        b_y = y
-        btn_w = (bw - 6) // 2
-        dec_rect = pygame.Rect(x, b_y, btn_w, b_h)
-        inc_rect = pygame.Rect(x + btn_w + 6, b_y, btn_w, b_h)
-        buttons.append(Button(dec_rect, "dec", tag=tag, text="−"))
-        buttons.append(Button(inc_rect, "inc", tag=tag, text="+"))
-        y = b_y + b_h + gap
-        return lbl_surf, lbl_rect
+    x = margin_x
+    y = panel_top + margin_y
 
-    # Editable parameters: Food (burst), Meta (BASE_METABOLISM), Move (MOVE_COST_FACTOR),
-    # Size (AMIGO_SIZE), Coll (COLLISION_SIZE)
-    ui = []
-    for tag in ["Food", "Meta", "Move", "Size", "Coll"]:
-        surf, rect = label(tag)
-        ui.append((surf, rect))
-        # immediately place inc/dec under it
-        inc_dec_rows(tag)
+    def add_param(tag_text, tag_key):
+        nonlocal x, y
+        # Label
+        lab = font.render(tag_text, True, LBL_FG)
+        labels.append((lab, (x, y)))
+        # Buttons under label
+        y2 = y + label_h + 2
+        half = (col_w - 6) // 2
+        dec_rect = pygame.Rect(x, y2, half, btn_h)
+        inc_rect = pygame.Rect(x + half + 6, y2, half, btn_h)
+        buttons.append(Button(dec_rect, "dec", tag=tag_key, text="−"))
+        buttons.append(Button(inc_rect, "inc", tag=tag_key, text="+"))
+        # Advance column
+        x += col_w + col_gap
 
-    # Spacer
-    y += 4
+    # Five params: Food, Meta, Move, Size, Coll
+    add_param("Food", "Food")
+    add_param("Meta", "Meta")
+    add_param("Move", "Move")
+    add_param("Size", "Size")
+    add_param("Coll", "Coll")
 
-    # Action buttons (icons only): play/pause, wipe 20%, screenshot
-    b_h = 32
+    # Actions column on the right
+    # Right-aligned three stacked icon buttons (pause/play, wipe 20%, screenshot)
+    act_w = 44
+    act_x = DISPLAY_W - act_w - margin_x
+    act_y = panel_top + margin_y
     for icon, action in [
         ("play", "pause_toggle"),
         ("wipe", "wipe20"),
         ("camera", "screenshot"),
     ]:
-        rect = pygame.Rect(x, y, bw, b_h)
+        rect = pygame.Rect(act_x, act_y, act_w, act_w)
         buttons.append(Button(rect, "action", tag=action, icon=icon))
-        y += b_h + 6
+        act_y += act_w + row_gap
 
-    return buttons
+    return buttons, labels
 
 
 def handle_button_click(btn, sim, paused):
@@ -843,7 +845,7 @@ def main():
         mx, my = pygame.mouse.get_pos()
 
         # Build (or rebuild) controls each frame so layout tracks CTRL_VISIBLE
-        buttons = build_controls(font)
+        buttons, labels = build_controls(font)
 
         for e in pygame.event.get():
             if e.type == pygame.QUIT:
@@ -908,10 +910,7 @@ def main():
         for a in sim.amigos:
             x, y = a.cell
             col = color_for_amigo(a)
-            if EDGE_MODE == "wrap":
-                draw_amigo_with_outline(window, col, x, y, AMIGO_SIZE)
-            else:
-                draw_amigo_with_outline(window, col, x, y, AMIGO_SIZE)
+            draw_amigo_with_outline(window, col, x, y, AMIGO_SIZE)
 
         if SHOW_BIRTH_BLIPS:
             draw_birth_blips(window, sim.birth_blips)
@@ -922,31 +921,29 @@ def main():
             hud.render(
                 f"tick: {sim.tick:,}  pop: {len(sim.amigos):,}", True, HUD_COLOR
             ),
-            (CTRL_W + 8, 10),
+            (8, 10),
         )
         window.blit(
             hud.render(
                 f"extinctions: {extinctions:,}   booms: {booms:,}", True, HUD_COLOR
             ),
-            (CTRL_W + 8, 28),
+            (8, 28),
         )
         window.blit(
             hud.render(
                 f"peak (run): {run_peak:,}   avg peak: {avg_peak:.1f}", True, HUD_COLOR
             ),
-            (CTRL_W + 8, 46),
+            (8, 46),
         )
         window.blit(
-            hud.render(f"births total: {sim.births_total:,}", True, HUD_COLOR),
-            (CTRL_W + 8, 64),
+            hud.render(f"births total: {sim.births_total:,}", True, HUD_COLOR), (8, 64)
         )
         window.blit(
-            hud.render(f"births (run): {sim.births_run:,}", True, HUD_COLOR),
-            (CTRL_W + 8, 82),
+            hud.render(f"births (run): {sim.births_run:,}", True, HUD_COLOR), (8, 82)
         )
 
-        # Controls panel (hidden or shown)
-        draw_controls_panel(window, buttons, font)
+        # Controls panel (drawer)
+        draw_controls_panel(window, buttons, labels)
 
         pygame.display.flip()
         clock.tick(FPS)
@@ -954,26 +951,26 @@ def main():
     pygame.quit()
 
 
-def draw_controls_panel(surf, buttons, font):
-    # Always draw the toggle button; draw the panel background only if visible
-    # Panel background
+def draw_controls_panel(surf, buttons, labels):
+    # Panel background if visible
     if CTRL_VISIBLE:
-        panel_rect = pygame.Rect(CTRL_X, 0, CTRL_W, DISPLAY_H)
+        panel_rect = pygame.Rect(0, DISPLAY_H - PANEL_H, DISPLAY_W, PANEL_H)
         pygame.draw.rect(surf, CTRL_BG, panel_rect)
-        # vertical guideline
+        # top border line
         pygame.draw.line(
-            surf,
-            CTRL_LINE,
-            (panel_rect.right - 1, 0),
-            (panel_rect.right - 1, DISPLAY_H),
+            surf, CTRL_LINE, (0, panel_rect.top), (DISPLAY_W, panel_rect.top)
         )
 
-    # Draw buttons (toggle is included in list and drawn regardless)
+        # Draw labels
+        for lab_surf, pos in labels:
+            surf.blit(lab_surf, pos)
+
+    # Draw buttons (toggle is included and is always drawn)
     for b in buttons:
-        # Skip drawing non-toggle buttons when hidden
+        # If hidden, still draw the toggle only
         if not CTRL_VISIBLE and not (b.kind == "toggle" and b.tag == "controls"):
             continue
-        b.draw(surf, font)
+        b.draw(surf, pygame.font.SysFont("consolas", 14))
 
 
 def wipe_fraction(sim: Simulation, frac: float):
