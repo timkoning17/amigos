@@ -15,7 +15,7 @@ FULLSCREEN_ON_PI = True  # set False on desktop while debugging
 FPS = 60
 
 # -------------------- Simulation Config --------------------
-INITIAL_AMIGOS = 50
+INITIAL_AMIGOS = 20
 
 AMIGO_SIZE = 4  # editable via UI
 COLLISION_SIZE = 4  # editable via UI
@@ -30,7 +30,7 @@ MAX_SPAWNS_PER_CELL_PER_TICK = 3
 MAX_POP = 30000
 
 # Lifespan
-LIFE_MIN, LIFE_MAX = 2500, 10000
+LIFE_MIN, LIFE_MAX = 5000, 10000
 
 # Inheritance (mutation) stddevs
 SPEED_MUTATION_STD = 0.12
@@ -45,8 +45,8 @@ BIG_BIASSTR_JUMP_STD = 0.025
 
 # --- Energy / Food system ---
 ENERGY_MAX_RANGE = (40.0, 80.0)
-BASE_METABOLISM = 0.005  # editable via UI
-MOVE_COST_FACTOR = 0.005  # editable via UI
+BASE_METABOLISM = 0.001  # editable via UI
+MOVE_COST_FACTOR = 0.001  # editable via UI
 REPRO_ENERGY_REQ = 2.0
 REPRO_ENERGY_COST = 20.0
 CHILD_ENERGY_FRACTION = 0.5
