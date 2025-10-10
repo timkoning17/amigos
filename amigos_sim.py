@@ -777,7 +777,7 @@ def build_config(font):
 
 
 def handle_button_click(btn, sim, paused):
-    global BASE_METABOLISM, MOVE_COST_FACTOR, AMIGO_SIZE, COLLISION_SIZE, FOOD_BACKGROUND_BURST, CTRL_VISIBLE
+    global INITIAL_AMIGOS, BASE_METABOLISM, MOVE_COST_FACTOR, AMIGO_SIZE, COLLISION_SIZE, FOOD_BACKGROUND_BURST, CTRL_VISIBLE
 
     if btn.kind in ("inc", "dec"):
         delta = 1
