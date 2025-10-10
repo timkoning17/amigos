@@ -1,5 +1,5 @@
 # amigos_sim.py — HyperPixel portrait 480x800
-# Bottom drawer config panel with visible labels
+# Verbose bottom config panel that toggles via a "config" button
 
 import math
 import random
@@ -12,7 +12,6 @@ import pygame
 DISPLAY_W, DISPLAY_H = 480, 800  # HyperPixel PORTRAIT
 GRID_W, GRID_H = DISPLAY_W, DISPLAY_H
 FULLSCREEN_ON_PI = True  # set False on desktop while debugging
-
 FPS = 60
 
 # -------------------- Simulation Config --------------------
@@ -20,7 +19,7 @@ INITIAL_AMIGOS = 50
 
 AMIGO_SIZE = 4  # editable via UI
 COLLISION_SIZE = 4  # editable via UI
-HITBOX_SIZE = 4  # leave fixed for now
+HITBOX_SIZE = 4  # footprint for food consumption
 
 # Movement / behavior
 SPEED_RANGE = (0.6, 1.8)
@@ -46,8 +45,8 @@ BIG_BIASSTR_JUMP_STD = 0.025
 
 # --- Energy / Food system ---
 ENERGY_MAX_RANGE = (40.0, 80.0)
-BASE_METABOLISM = 0.005  # editable via UI ("Meta")
-MOVE_COST_FACTOR = 0.005  # editable via UI ("Move")
+BASE_METABOLISM = 0.005  # editable via UI
+MOVE_COST_FACTOR = 0.005  # editable via UI
 REPRO_ENERGY_REQ = 2.0
 REPRO_ENERGY_COST = 20.0
 CHILD_ENERGY_FRACTION = 0.5
@@ -62,7 +61,7 @@ FOOD_VALUE = 10
 FOOD_CAP = 500
 FOOD_RADIUS_ON_CLICK = 8
 
-# Background food (editable via "Food")
+# Background food (editable via UI)
 FOOD_BACKGROUND_PERIOD = 5
 FOOD_BACKGROUND_BURST = 1
 
@@ -492,7 +491,7 @@ class Simulation:
         self.tick += 1
 
 
-# -------------------- Rendering --------------------
+# -------------------- Rendering helpers --------------------
 def draw_rect_wrap(screen, color, x, y, w, h):
     pygame.draw.rect(screen, color, pygame.Rect(x, y, w, h))
     if x + w > GRID_W:
@@ -626,15 +625,16 @@ def draw_death_blips(screen, blips):
                 )
 
 
-# -------------------- Bottom Drawer Controls (Hidden by default) --------------------
-CTRL_VISIBLE = False  # toggled by small button near bottom-left
-PANEL_H = 132  # height of the bottom drawer
+# -------------------- Config Panel (verbose) --------------------
+CTRL_VISIBLE = False  # toggled by config button
+PANEL_H = 170
 CTRL_BG = (16, 22, 28)
 CTRL_LINE = (40, 48, 56)
 BTN_BG = (40, 48, 56)
 BTN_BG_HOVER = (60, 70, 80)
 BTN_FG = (240, 240, 240)
 LBL_FG = (210, 210, 210)
+VAL_FG = (180, 220, 255)
 
 
 class Button:
@@ -643,7 +643,7 @@ class Button:
         self.kind = kind  # "inc", "dec", "action", "toggle"
         self.tag = tag  # variable or action name
         self.text = text
-        self.icon = icon  # "play","pause","camera","wipe","controls"
+        self.icon = icon  # "config","pause","play","camera","wipe"
         self.hover = False
 
     def draw(self, surf, font):
@@ -693,7 +693,7 @@ def draw_icon(surf, name, rect, color):
         lid.center = (cx, bin_rect.top - 5)
         pygame.draw.rect(surf, color, lid)
         pygame.draw.line(surf, CTRL_BG, (cx, lid.top), (cx, lid.top + 4), width=2)
-    elif name == "controls":  # sliders icon
+    elif name == "config":  # sliders icon
         x0 = rect.left + int(w * 0.28)
         x1 = rect.right - int(w * 0.28)
         for i, y in enumerate([cy - int(h * 0.18), cy, cy + int(h * 0.18)]):
@@ -702,76 +702,77 @@ def draw_icon(surf, name, rect, color):
             pygame.draw.circle(surf, color, (knob_x, y), 3)
 
 
-def build_controls(font):
+def build_config(font):
     """
-    Create bottom-drawer controls.
-    Always includes a small 'controls' toggle button near bottom-left.
-    When drawer visible, shows labeled rows with +/- and icon-only actions.
+    Build all UI controls.
+    Always returns the small config button near bottom-left.
+    When CTRL_VISIBLE is True, also returns the full verbose panel with text + values.
     """
     buttons = []
-    labels = []  # list of (surface, topleft) to draw text labels
+    labels = []  # (surface, topleft)
+    values = []  # (surface, topleft)
 
-    # Toggle button (always visible) — small square above the panel area
+    # Config toggle button (always visible)
     t_size = 36
     toggle_rect = pygame.Rect(8, DISPLAY_H - PANEL_H - t_size - 8, t_size, t_size)
-    buttons.append(Button(toggle_rect, "toggle", tag="controls", icon="controls"))
+    buttons.append(Button(toggle_rect, "toggle", tag="controls", icon="config"))
 
     if not CTRL_VISIBLE:
-        return buttons, labels
+        return buttons, labels, values
 
-    # Drawer layout
+    # Panel layout
     panel_top = DISPLAY_H - PANEL_H
-    margin_x = 10
-    margin_y = 8
-    col_gap = 10
-    row_gap = 6
+    margin = 10
+    x = margin
+    y = panel_top + margin
 
-    # Columns: 5 labeled params on the left, actions on the right
-    # We'll make each param a small block with label + [-] [+]
-    col_w = 80
-    btn_h = 26
-    label_h = 16
+    # Column sizes
+    label_w = 220
+    btn_w = 36
+    btn_h = 28
+    col_gap = 8
+    row_gap = 8
 
-    x = margin_x
-    y = panel_top + margin_y
-
-    def add_param(tag_text, tag_key):
+    # Helpers to add a labeled +/- row with live value text
+    def add_row(label_text, value_text, tag_key):
         nonlocal x, y
-        # Label
-        lab = font.render(tag_text, True, LBL_FG)
+        lab = font.render(label_text, True, LBL_FG)
         labels.append((lab, (x, y)))
-        # Buttons under label
-        y2 = y + label_h + 2
-        half = (col_w - 6) // 2
-        dec_rect = pygame.Rect(x, y2, half, btn_h)
-        inc_rect = pygame.Rect(x + half + 6, y2, half, btn_h)
+        # Value text to the right of label
+        val = font.render(value_text, True, VAL_FG)
+        values.append((val, (x + label_w - val.get_width(), y)))
+
+        # Dec/Inc buttons to the right
+        dec_rect = pygame.Rect(x + label_w + col_gap, y - 2, btn_w, btn_h)
+        inc_rect = pygame.Rect(dec_rect.right + col_gap, y - 2, btn_w, btn_h)
         buttons.append(Button(dec_rect, "dec", tag=tag_key, text="−"))
         buttons.append(Button(inc_rect, "inc", tag=tag_key, text="+"))
-        # Advance column
-        x += col_w + col_gap
 
-    # Five params: Food, Meta, Move, Size, Coll
-    add_param("Food", "Food")
-    add_param("Meta", "Meta")
-    add_param("Move", "Move")
-    add_param("Size", "Size")
-    add_param("Coll", "Coll")
+        y += btn_h + row_gap
 
-    # Actions column on the right
-    # Right-aligned three stacked icon buttons (pause/play, wipe 20%, screenshot)
-    act_w = 44
-    act_x = DISPLAY_W - act_w - margin_x
-    act_y = panel_top + margin_y
-    for icon, action in [
-        ("play", "pause_toggle"),
-        ("wipe", "wipe20"),
-        ("camera", "screenshot"),
-    ]:
-        rect = pygame.Rect(act_x, act_y, act_w, act_w)
-        buttons.append(Button(rect, "action", tag=action, icon=icon))
-        act_y += act_w + row_gap
+    # Build rows with verbose labels
+    add_row("Food background spawn (burst)", f"{FOOD_BACKGROUND_BURST}", "Food")
+    add_row("Base metabolism", f"{BASE_METABOLISM:.4f}", "Meta")
+    add_row("Move cost factor", f"{MOVE_COST_FACTOR:.4f}", "Move")
+    add_row("Amigo size (px)", f"{AMIGO_SIZE}", "Size")
+    add_row("Collision size (px)", f"{COLLISION_SIZE}", "Coll")
 
-    return buttons, labels
+    # Action buttons on the right side, with text
+    act_x = DISPLAY_W - (btn_w * 2 + col_gap + margin)
+    act_y = panel_top + margin
+    action_buttons = [
+        ("Play/Pause", "pause_toggle", "pause"),
+        ("Wipe 20%", "wipe20", "wipe"),
+        ("Screenshot", "screenshot", "camera"),
+    ]
+    for text, tag, icon in action_buttons:
+        rect = pygame.Rect(act_x + btn_w + col_gap, act_y, btn_w, btn_h)
+        buttons.append(Button(rect, "action", tag=tag, icon=icon))
+        # draw text next to icon
+        labels.append((font.render(text, True, LBL_FG), (act_x - 6, act_y + 5)))
+        act_y += btn_h + row_gap
+
+    return buttons, labels, values
 
 
 def handle_button_click(btn, sim, paused):
@@ -793,14 +794,13 @@ def handle_button_click(btn, sim, paused):
             AMIGO_SIZE = max(1, AMIGO_SIZE + sign * 1)
         elif btn.tag == "Coll":
             COLLISION_SIZE = max(1, COLLISION_SIZE + sign * 1)
-
         return paused
 
     if btn.kind == "action":
         if btn.tag == "pause_toggle":
             return not paused
         elif btn.tag == "wipe20":
-            wipe_fraction(sim, 0.20)  # remove ~20% at random
+            wipe_fraction(sim, 0.20)
             return paused
         elif btn.tag == "screenshot":
             path = f"amigos_{sim.tick:07d}.png"
@@ -844,8 +844,8 @@ def main():
     while running:
         mx, my = pygame.mouse.get_pos()
 
-        # Build (or rebuild) controls each frame so layout tracks CTRL_VISIBLE
-        buttons, labels = build_controls(font)
+        # Build UI (reflects current CTRL_VISIBLE and live values)
+        buttons, labels, values = build_config(font)
 
         for e in pygame.event.get():
             if e.type == pygame.QUIT:
@@ -855,7 +855,6 @@ def main():
                     running = False
             elif e.type == pygame.MOUSEBUTTONDOWN:
                 if e.button == 1:
-                    # If clicking a control (topmost wins)
                     clicked_control = False
                     for b in buttons:
                         if b.rect.collidepoint(mx, my):
@@ -863,7 +862,6 @@ def main():
                             clicked_control = True
                             break
                     if not clicked_control:
-                        # Tap in world → add food clump
                         sim.food.scatter(
                             mx, my, FOOD_CLUMP_LEFT_CLICK, FOOD_RADIUS_ON_CLICK
                         )
@@ -902,7 +900,6 @@ def main():
         # Draw world
         window.fill(BG_COLOR)
 
-        # Food / amigos
         sim.food.draw(window)
         if SHOW_DEATH_BLIPS:
             draw_death_blips(window, sim.death_blips)
@@ -915,7 +912,7 @@ def main():
         if SHOW_BIRTH_BLIPS:
             draw_birth_blips(window, sim.birth_blips)
 
-        # HUD (short; removed "last tick — +age | +starve")
+        # Minimal HUD (kept concise)
         hud = pygame.font.SysFont("consolas", 14)
         window.blit(
             hud.render(
@@ -924,14 +921,12 @@ def main():
             (8, 10),
         )
         window.blit(
-            hud.render(
-                f"extinctions: {extinctions:,}   booms: {booms:,}", True, HUD_COLOR
-            ),
+            hud.render(f"ext: {extinctions:,}   booms: {booms:,}", True, HUD_COLOR),
             (8, 28),
         )
         window.blit(
             hud.render(
-                f"peak (run): {run_peak:,}   avg peak: {avg_peak:.1f}", True, HUD_COLOR
+                f"peak: {run_peak:,}   avg peak: {avg_peak:.1f}", True, HUD_COLOR
             ),
             (8, 46),
         )
@@ -942,8 +937,8 @@ def main():
             hud.render(f"births (run): {sim.births_run:,}", True, HUD_COLOR), (8, 82)
         )
 
-        # Controls panel (drawer)
-        draw_controls_panel(window, buttons, labels)
+        # Config panel (bottom)
+        draw_config_panel(window, buttons, labels, values)
 
         pygame.display.flip()
         clock.tick(FPS)
@@ -951,24 +946,24 @@ def main():
     pygame.quit()
 
 
-def draw_controls_panel(surf, buttons, labels):
+def draw_config_panel(surf, buttons, labels, values):
     # Panel background if visible
     if CTRL_VISIBLE:
         panel_rect = pygame.Rect(0, DISPLAY_H - PANEL_H, DISPLAY_W, PANEL_H)
         pygame.draw.rect(surf, CTRL_BG, panel_rect)
-        # top border line
         pygame.draw.line(
             surf, CTRL_LINE, (0, panel_rect.top), (DISPLAY_W, panel_rect.top)
         )
-
-        # Draw labels
+        # Text (labels + live values)
         for lab_surf, pos in labels:
             surf.blit(lab_surf, pos)
+        for val_surf, pos in values:
+            surf.blit(val_surf, pos)
 
-    # Draw buttons (toggle is included and is always drawn)
+    # Draw buttons (always draw config toggle button)
     for b in buttons:
-        # If hidden, still draw the toggle only
         if not CTRL_VISIBLE and not (b.kind == "toggle" and b.tag == "controls"):
+            # hide other buttons when panel hidden
             continue
         b.draw(surf, pygame.font.SysFont("consolas", 14))
 
