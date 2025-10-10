@@ -1,6 +1,5 @@
 # amigos_sim.py
 import math
-import os
 import random
 from collections import defaultdict, deque
 
@@ -8,10 +7,12 @@ import numpy as np
 import pygame
 
 # -------------------- Display / Pi --------------------
-DISPLAY_W, DISPLAY_H = 800, 480
+# Portrait HyperPixel: 480 (width) x 800 (height)
+DISPLAY_W, DISPLAY_H = 480, 800
 FULLSCREEN_ON_PI = True  # Set False on desktop if you want a window
 
 # -------------------- Config --------------------
+# We keep the simulation grid identical to the display size (no scaling layer).
 GRID_W, GRID_H = DISPLAY_W, DISPLAY_H
 INITIAL_AMIGOS = 50
 
@@ -446,7 +447,7 @@ class Simulation:
                 BIG_DIRVAR_JUMP_STD,
                 random,
             ),
-            *DIR_VAR_RANGE,
+            *DIRVAR_RANGE,
         )
         bias_strength = clamp(
             self._mutate_with_bias(
@@ -705,24 +706,26 @@ def draw_death_blips(screen, blips):
 UI_BG = (16, 24, 30)
 UI_TEXT = (230, 230, 230)
 BTN_BG = (35, 50, 65)
-BTN_BG_HOVER = (55, 80, 100)
-BTN_TEXT = (255, 255, 255)
 BTN_BORDER = (90, 120, 140)
+BTN_TEXT = (255, 255, 255)
 
-PANEL_X = 520  # right side panel
-PANEL_Y = 8
-PANEL_W = 270
-ROW_H = 34
-BTN_SIZE = 28
-BTN_PAD = 6
+# Bottom panel in portrait
+PANEL_H = 260
+PANEL_Y = DISPLAY_H - PANEL_H
+PANEL_X = 8
+PANEL_W = DISPLAY_W - 16
+
+ROW_H = 38
+BTN_SIZE = 36
+BTN_PAD = 8
 
 ui_buttons = []  # list of (rect, action_string)
 
 
 def _draw_button(screen, font, x, y, w, h, label, action):
     rect = pygame.Rect(x, y, w, h)
-    pygame.draw.rect(screen, BTN_BG, rect, border_radius=8)
-    pygame.draw.rect(screen, BTN_BORDER, rect, width=1, border_radius=8)
+    pygame.draw.rect(screen, BTN_BG, rect, border_radius=10)
+    pygame.draw.rect(screen, BTN_BORDER, rect, width=1, border_radius=10)
     text = font.render(label, True, BTN_TEXT)
     tx = rect.x + (rect.w - text.get_width()) // 2
     ty = rect.y + (rect.h - text.get_height()) // 2
@@ -734,44 +737,41 @@ def draw_ui_panel(screen, sim, font):
     """Draws touch UI and builds ui_buttons mapping."""
     ui_buttons.clear()
     # Panel background
-    panel = pygame.Rect(PANEL_X, PANEL_Y, PANEL_W, DISPLAY_H - PANEL_Y * 2)
-    pygame.draw.rect(screen, UI_BG, panel, border_radius=12)
-    pygame.draw.rect(screen, (60, 70, 80), panel, width=1, border_radius=12)
+    panel = pygame.Rect(PANEL_X, PANEL_Y, PANEL_W, PANEL_H)
+    pygame.draw.rect(screen, UI_BG, panel, border_radius=14)
+    pygame.draw.rect(screen, (60, 70, 80), panel, width=1, border_radius=14)
 
-    # Title & status buttons
+    # Title
     title = font.render("Controls", True, UI_TEXT)
-    screen.blit(title, (PANEL_X + 12, PANEL_Y + 8))
+    screen.blit(title, (PANEL_X + 12, PANEL_Y + 10))
 
-    # Top action buttons row
-    y = PANEL_Y + 8 + 24
+    # Action buttons row (two rows of two)
+    y = PANEL_Y + 40
     gap = 8
     bx = PANEL_X + 12
-    bw = 120
-    bh = 32
+    bw = (PANEL_W - 12 * 2 - gap) // 2
+    bh = 40
     _draw_button(screen, font, bx, y, bw, bh, "⏯ Pause/Play", "act:toggle_pause")
     _draw_button(screen, font, bx + bw + gap, y, bw, bh, "↺ Reset", "act:reset")
     y += bh + 6
     _draw_button(screen, font, bx, y, bw, bh, "📸 Screenshot", "act:shot")
     _draw_button(screen, font, bx + bw + gap, y, bw, bh, "☠ Wipe 20%", "act:wipe20")
-    y += bh + 10
+    y += bh + 8
 
-    # Tunables section
+    # Tunables (stacked rows with - / + on right)
     screen.blit(font.render("Tunables", True, UI_TEXT), (PANEL_X + 12, y))
-    y += 6
+    y += 4
 
     for i, (name, getter, _setter, _s, _bs, fmt) in enumerate(TUNABLES):
-        y += 2
-        # Row label & value
+        y += 4
         name_surf = font.render(name, True, UI_TEXT)
         val_surf = font.render(fmt(getter()), True, UI_TEXT)
         screen.blit(name_surf, (PANEL_X + 12, y + 8))
-        screen.blit(val_surf, (PANEL_X + PANEL_W - 12 - val_surf.get_width(), y + 8))
-
-        # Buttons [-] and [+]
+        # Buttons and value on right
         by = y + 4
-        bx_minus = PANEL_X + PANEL_W - 12 - val_surf.get_width() - 2 * BTN_SIZE - 12
-        bx_plus = bx_minus + BTN_SIZE + BTN_PAD
-
+        bx_plus = PANEL_X + PANEL_W - 12 - BTN_SIZE
+        bx_minus = bx_plus - BTN_SIZE - BTN_PAD
+        screen.blit(val_surf, (bx_minus - 8 - val_surf.get_width(), y + 9))
         _draw_button(screen, font, bx_minus, by, BTN_SIZE, BTN_SIZE, "−", f"tun:{i}:-")
         _draw_button(screen, font, bx_plus, by, BTN_SIZE, BTN_SIZE, "+", f"tun:{i}:+")
         y += ROW_H
@@ -787,11 +787,10 @@ def handle_ui_click(sim, action):
     if action == "act:wipe20":
         return ("wipe", 0.20)
     if action.startswith("tun:"):
-        # action format: "tun:<index>:+/-"
         _, idx, pm = action.split(":")
         idx = int(idx)
         direction = +1 if pm == "+" else -1
-        tune_adjust(idx, direction, big=False)  # small step via touch
+        tune_adjust(idx, direction, big=False)  # small step per tap
         return ("noop",)
     return ("noop",)
 
@@ -836,9 +835,10 @@ def draw(
     if SHOW_BIRTH_BLIPS:
         draw_birth_blips(screen, sim.birth_blips)
 
+    # HUD at top-left (leave bottom panel area clear)
+    font = pygame.font.SysFont("consolas", 16)
     pop = len(sim.amigos)
-    font = pygame.font.SysFont("consolas", 14)
-    bar_w_full = 200
+    bar_w_full = 160
     bar_w = max(1, int(bar_w_full * min(1.0, pop / MAX_POP)))
     pygame.draw.rect(screen, HUD_COLOR, (10, 10, bar_w_full, 6), 1)
     pygame.draw.rect(screen, HUD_COLOR, (10, 10, bar_w, 6))
@@ -849,50 +849,48 @@ def draw(
         font.render(
             f"extinctions: {extinctions:,}   booms: {booms:,}", True, HUD_COLOR
         ),
-        (10, 40),
+        (10, 42),
     )
     screen.blit(
         font.render(
             f"peak (run): {run_peak:,}   avg peak: {avg_peak:.1f}", True, HUD_COLOR
         ),
-        (10, 58),
+        (10, 62),
     )
     screen.blit(
         font.render(
-            f"deaths total — age: {sim.died_age_total:,} | starve: {sim.died_starve_total:,}",
+            f"deaths — age: {sim.died_age_total:,} | starve: {sim.died_starve_total:,}",
             True,
             HUD_COLOR,
         ),
-        (10, 76),
+        (10, 82),
     )
     screen.blit(
         font.render(
-            f"last tick — +age: {sim.died_age_last} | +starve: {sim.died_starve_last}",
+            f"last — +age: {sim.died_age_last} | +starve: {sim.died_starve_last}",
             True,
             HUD_COLOR,
         ),
-        (10, 94),
+        (10, 102),
     )
     screen.blit(
-        font.render(f"births total: {sim.births_total:,}", True, HUD_COLOR), (10, 112)
+        font.render(f"births total: {sim.births_total:,}", True, HUD_COLOR), (10, 122)
     )
     screen.blit(
-        font.render(f"births (this run): {sim.births_run:,}", True, HUD_COLOR),
-        (10, 130),
+        font.render(f"births (run): {sim.births_run:,}", True, HUD_COLOR), (10, 142)
     )
-    draw_graph(screen, history, x=10, y=150, w=260, h=70)
+    draw_graph(screen, history, x=10, y=164, w=220, h=80)
 
-    # Touch panel (builds button hitboxes)
+    # Touch panel (builds button hitboxes) — bottom
     draw_ui_panel(screen, sim, font)
 
 
 # -------------------- Main --------------------
 def main():
     pygame.init()
-
     flags = pygame.FULLSCREEN if FULLSCREEN_ON_PI else 0
     window = pygame.display.set_mode((DISPLAY_W, DISPLAY_H), flags)
-    pygame.display.set_caption("Amigos — HyperPixel 800x480")
+    pygame.display.set_caption("Amigos — HyperPixel Portrait 480x800")
     pygame.mouse.set_visible(True)
 
     screen = window
@@ -947,27 +945,27 @@ def main():
 
             elif e.type == pygame.MOUSEBUTTONDOWN:
                 if e.button == 1:
-                    # Check UI buttons first
-                    for rect, action in ui_buttons:
-                        if rect.collidepoint(mx, my):
-                            result = handle_ui_click(sim, action)
-                            cmd = result[0]
-                            if cmd == "toggle_pause":
-                                paused = not paused
-                            elif cmd == "reset":
-                                sim.reset(INITIAL_AMIGOS)
-                                run_peak = len(sim.amigos)
-                                pop_history = []
-                            elif cmd == "screenshot":
-                                path = f"amigos_{sim.tick:07d}.png"
-                                pygame.image.save(screen, path)
-                                print(f"Saved {path}")
-                            elif cmd == "wipe":
-                                wipe_fraction(sim, result[1])
-                            # If a button was pressed, don't also drop food
-                            break
+                    # If tap within bottom panel, handle buttons
+                    if my >= PANEL_Y:
+                        for rect, action in ui_buttons:
+                            if rect.collidepoint(mx, my):
+                                result = handle_ui_click(sim, action)
+                                cmd = result[0]
+                                if cmd == "toggle_pause":
+                                    paused = not paused
+                                elif cmd == "reset":
+                                    sim.reset(INITIAL_AMIGOS)
+                                    run_peak = len(sim.amigos)
+                                    pop_history = []
+                                elif cmd == "screenshot":
+                                    path = f"amigos_{sim.tick:07d}.png"
+                                    pygame.image.save(screen, path)
+                                    print(f"Saved {path}")
+                                elif cmd == "wipe":
+                                    wipe_fraction(sim, result[1])
+                                break
                     else:
-                        # No UI button hit: drop food at tap
+                        # Tap in simulation area → drop food
                         sim.food.scatter(
                             mx, my, FOOD_CLUMP_LEFT_CLICK, FOOD_RADIUS_ON_CLICK
                         )
@@ -1010,7 +1008,7 @@ def main():
 
         if paused and sim.amigos:
             nearest = find_nearest(sim.amigos, mx, my, max_dist=20)
-            if nearest:
+            if nearest and my < PANEL_Y:
                 draw_inspector(screen, nearest, mx, my)
 
         pygame.display.flip()
@@ -1033,25 +1031,6 @@ def find_nearest(amigos, mx, my, max_dist=20):
                     best_d2 = d2
                     best = a
     return best
-
-
-def kill_burst(sim: Simulation, cx, cy):
-    new_list = []
-    r2 = KILL_RADIUS * KILL_RADIUS
-    for a in sim.amigos:
-        keep = True
-        for wx in (-GRID_W, 0, GRID_W):
-            for wy in (-GRID_H, 0, GRID_H):
-                dx = a.x - (cx + wx)
-                dy = a.y - (cy + wy)
-                if dx * dx + dy * dy <= r2:
-                    keep = False
-                    break
-            if not keep:
-                break
-        if keep:
-            new_list.append(a)
-    sim.amigos = new_list
 
 
 def wipe_fraction(sim: Simulation, frac: float):
