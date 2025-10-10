@@ -8,14 +8,10 @@ import numpy as np
 import pygame
 
 # -------------------- Display / Pi --------------------
-# HyperPixel 4.0 resolution
 DISPLAY_W, DISPLAY_H = 800, 480
-
-# Set this True on the Pi for kiosk fullscreen; False on desktop for a window
-FULLSCREEN_ON_PI = True
+FULLSCREEN_ON_PI = True  # Set False on desktop if you want a window
 
 # -------------------- Config --------------------
-# Match the sim grid to the HyperPixel screen so it fills the display.
 GRID_W, GRID_H = DISPLAY_W, DISPLAY_H
 INITIAL_AMIGOS = 50
 
@@ -24,36 +20,35 @@ COLLISION_SIZE = 4  # fixed hitbox size for collisions/mating
 HITBOX_SIZE = 4  # footprint for food consumption
 
 # Movement / behavior
-SPEED_RANGE = (0.6, 1.8)  # cells per tick
-DIR_VAR_RANGE = (0.01, 0.2)  # radians drift per tick
-BIAS_STRENGTH_RANGE = (0.0, 0.01)  # nudge toward preferred region
+SPEED_RANGE = (0.6, 1.8)
+DIR_VAR_RANGE = (0.01, 0.2)
+BIAS_STRENGTH_RANGE = (0.0, 0.01)
 REPRO_COOLDOWN_TICKS = 15
 MAX_SPAWNS_PER_CELL_PER_TICK = 3
 MAX_POP = 30000
 
-# Lifespan (per-amigo, randomized)
+# Lifespan
 LIFE_MIN, LIFE_MAX = 2500, 10000
 
-# Inheritance (mutation) stddevs (small normal tweaks)
-SPEED_MUTATION_STD = 0.12  # cells/tick
-DIRVAR_MUTATION_STD = 0.015  # radians
-BIASSTR_MUTATION_STD = 0.008  # unitless
+# Inheritance (mutation) stddevs
+SPEED_MUTATION_STD = 0.12
+DIRVAR_MUTATION_STD = 0.015
+BIASSTR_MUTATION_STD = 0.008
 
-# --- 1b Mutation bias (occasional large jumps) ---
-BIG_MUTATION_PROB = 0.06  # per trait per birth
+# Mutation bias (occasional big jumps)
+BIG_MUTATION_PROB = 0.06
 BIG_SPEED_JUMP_STD = 0.40
 BIG_DIRVAR_JUMP_STD = 0.06
 BIG_BIASSTR_JUMP_STD = 0.025
 
-# --- 1a Energy/Food system ---
-# Energy bookkeeping
-ENERGY_MAX_RANGE = (40.0, 80.0)  # different max energy per amigo (diversity)
-BASE_METABOLISM = 0.005  # energy per tick
-MOVE_COST_FACTOR = 0.005  # multiplied by speed each tick
-REPRO_ENERGY_REQ = 2.0  # both parents must be >= this to mate
-REPRO_ENERGY_COST = 20.0  # subtracted from each parent on mating
-CHILD_ENERGY_FRACTION = 0.5  # child starts with fraction of parents' cost (min of two)
-STARVE_AT = 0.0  # <= this → die
+# Energy/Food system
+ENERGY_MAX_RANGE = (40.0, 80.0)
+BASE_METABOLISM = 0.005
+MOVE_COST_FACTOR = 0.005
+REPRO_ENERGY_REQ = 2.0
+REPRO_ENERGY_COST = 20.0
+CHILD_ENERGY_FRACTION = 0.5
+STARVE_AT = 0.0
 
 # Food field
 FOOD_COLOR = (10, 10, 255)
@@ -67,7 +62,7 @@ FOOD_BACKGROUND_PERIOD = 5
 FOOD_BACKGROUND_BURST = 1
 
 # Visuals
-BG_COLOR = (10, 18, 24)  # dark slate-ish
+BG_COLOR = (10, 18, 24)
 YOUNG_COLOR = (40, 255, 80)
 OLD_COLOR = (255, 0, 0)
 HUD_COLOR = (220, 220, 220)
@@ -77,35 +72,28 @@ GRAPH_BG = (24, 24, 24)
 GRAPH_LINE = (80, 200, 255)
 FPS = 60
 
-# Edge behavior: "wrap" or "bounce"
 EDGE_MODE = "wrap"
-
-# Graph
-GRAPH_HISTORY = 80000  # ticks to keep
-
-# Kill burst
+GRAPH_HISTORY = 80000
 KILL_RADIUS = 16
 
-# ---- Visibility upgrades for amigos ----
-VIS_BRIGHTEN = 0.35  # push toward white after base color
-MIN_SAT = 0.9  # prevent over-dulling at low energy
+# Visibility upgrades
+VIS_BRIGHTEN = 0.35
+MIN_SAT = 0.9
 OUTLINE_COLOR = (255, 255, 255)
 SHADOW_COLOR = (30, 30, 30)
-
-# outline/shadow toggles (skip for tiny amigos)
 SHOW_OUTLINE = False
 SHOW_SHADOW = False
 OUTLINE_THICKNESS = 1
 SHADOW_OFFSET = 1
 
-# ---- Death visualization ----
+# Death viz
 SHOW_DEATH_BLIPS = True
 BLIP_TTL = 22
 BLIP_SIZE = 4
 BLIP_COLOR_AGE = (180, 180, 180)
 BLIP_COLOR_STARVE = (80, 220, 255)
 
-# ---- Birth visualization ----
+# Birth viz
 SHOW_BIRTH_BLIPS = True
 BIRTH_TTL = 16
 BIRTH_SIZE = 8
@@ -140,7 +128,7 @@ def target_for_pref(pref: str):
         return (GRID_W * 0.50, GRID_H * 0.80)
     if pref == "center":
         return (GRID_W * 0.50, GRID_H * 0.50)
-    return None  # 'none'
+    return None
 
 
 def lerp_color(c0, c1, t: float):
@@ -194,10 +182,10 @@ def set_collision_size(v):
     COLLISION_SIZE = _clampi(v, 1, 32)
 
 
-# What we can tune: name -> (getter, setter, step, big_step, fmt)
+# name, getter, setter, small step, big step, formatter
 TUNABLES = [
     (
-        "food spawn/burst",
+        "Food spawn/burst",
         lambda: FOOD_BACKGROUND_BURST,
         set_food_burst,
         1,
@@ -205,7 +193,7 @@ TUNABLES = [
         lambda x: f"{int(x)}",
     ),
     (
-        "base metabolism",
+        "Base metabolism",
         lambda: BASE_METABOLISM,
         set_base_metabolism,
         0.001,
@@ -213,7 +201,7 @@ TUNABLES = [
         lambda x: f"{x:.3f}",
     ),
     (
-        "move cost factor",
+        "Move cost factor",
         lambda: MOVE_COST_FACTOR,
         set_move_cost,
         0.001,
@@ -221,7 +209,7 @@ TUNABLES = [
         lambda x: f"{x:.3f}",
     ),
     (
-        "amigo size (px)",
+        "Amigo size (px)",
         lambda: AMIGO_SIZE,
         set_amigo_size,
         1,
@@ -229,7 +217,7 @@ TUNABLES = [
         lambda x: f"{int(x)}",
     ),
     (
-        "collision size (px)",
+        "Collision size",
         lambda: COLLISION_SIZE,
         set_collision_size,
         1,
@@ -237,11 +225,10 @@ TUNABLES = [
         lambda x: f"{int(x)}",
     ),
 ]
-tune_idx = 0  # current selection
+tune_idx = 0
 
 
 def tune_adjust(idx, direction, big=False):
-    """direction: -1 or +1; big=True for larger step (Shift key)."""
     _name, getter, setter, step, big_step, _fmt = TUNABLES[idx]
     delta = (big_step if big else step) * direction
     setter(getter() + delta)
@@ -249,8 +236,6 @@ def tune_adjust(idx, direction, big=False):
 
 # -------------------- Food Field --------------------
 class FoodField:
-    """Sparse set of food pellets at integer pixel coordinates."""
-
     __slots__ = ("points",)
 
     def __init__(self):
@@ -461,7 +446,7 @@ class Simulation:
                 BIG_DIRVAR_JUMP_STD,
                 random,
             ),
-            *DIR_VAR_RANGE,
+            *DIRVAR_RANGE,
         )
         bias_strength = clamp(
             self._mutate_with_bias(
@@ -494,6 +479,7 @@ class Simulation:
     def step(self):
         self.died_age_last = 0
         self.died_starve_last = 0
+
         if self.tick % FOOD_BACKGROUND_PERIOD == 0:
             self.food.random_spawn(FOOD_BACKGROUND_BURST)
 
@@ -581,7 +567,7 @@ class Simulation:
         self.tick += 1
 
 
-# -------------------- Rendering --------------------
+# -------------------- Rendering helpers --------------------
 def draw_rect_wrap(screen, color, x, y, w, h):
     pygame.draw.rect(screen, color, pygame.Rect(x, y, w, h))
     if x + w > GRID_W:
@@ -715,6 +701,102 @@ def draw_death_blips(screen, blips):
                 )
 
 
+# -------------------- Touch UI (buttons) --------------------
+UI_BG = (16, 24, 30)
+UI_TEXT = (230, 230, 230)
+BTN_BG = (35, 50, 65)
+BTN_BG_HOVER = (55, 80, 100)
+BTN_TEXT = (255, 255, 255)
+BTN_BORDER = (90, 120, 140)
+
+PANEL_X = 520  # right side panel
+PANEL_Y = 8
+PANEL_W = 270
+ROW_H = 34
+BTN_SIZE = 28
+BTN_PAD = 6
+
+ui_buttons = []  # list of (rect, action_string)
+
+
+def _draw_button(screen, font, x, y, w, h, label, action):
+    rect = pygame.Rect(x, y, w, h)
+    pygame.draw.rect(screen, BTN_BG, rect, border_radius=8)
+    pygame.draw.rect(screen, BTN_BORDER, rect, width=1, border_radius=8)
+    text = font.render(label, True, BTN_TEXT)
+    tx = rect.x + (rect.w - text.get_width()) // 2
+    ty = rect.y + (rect.h - text.get_height()) // 2
+    screen.blit(text, (tx, ty))
+    ui_buttons.append((rect, action))
+
+
+def draw_ui_panel(screen, sim, font):
+    """Draws touch UI and builds ui_buttons mapping."""
+    ui_buttons.clear()
+    # Panel background
+    panel = pygame.Rect(PANEL_X, PANEL_Y, PANEL_W, DISPLAY_H - PANEL_Y * 2)
+    pygame.draw.rect(screen, UI_BG, panel, border_radius=12)
+    pygame.draw.rect(screen, (60, 70, 80), panel, width=1, border_radius=12)
+
+    # Title & status buttons
+    title = font.render("Controls", True, UI_TEXT)
+    screen.blit(title, (PANEL_X + 12, PANEL_Y + 8))
+
+    # Top action buttons row
+    y = PANEL_Y + 8 + 24
+    gap = 8
+    bx = PANEL_X + 12
+    bw = 120
+    bh = 32
+    _draw_button(screen, font, bx, y, bw, bh, "⏯ Pause/Play", "act:toggle_pause")
+    _draw_button(screen, font, bx + bw + gap, y, bw, bh, "↺ Reset", "act:reset")
+    y += bh + 6
+    _draw_button(screen, font, bx, y, bw, bh, "📸 Screenshot", "act:shot")
+    _draw_button(screen, font, bx + bw + gap, y, bw, bh, "☠ Wipe 20%", "act:wipe20")
+    y += bh + 10
+
+    # Tunables section
+    screen.blit(font.render("Tunables", True, UI_TEXT), (PANEL_X + 12, y))
+    y += 6
+
+    for i, (name, getter, _setter, _s, _bs, fmt) in enumerate(TUNABLES):
+        y += 2
+        # Row label & value
+        name_surf = font.render(name, True, UI_TEXT)
+        val_surf = font.render(fmt(getter()), True, UI_TEXT)
+        screen.blit(name_surf, (PANEL_X + 12, y + 8))
+        screen.blit(val_surf, (PANEL_X + PANEL_W - 12 - val_surf.get_width(), y + 8))
+
+        # Buttons [-] and [+]
+        by = y + 4
+        bx_minus = PANEL_X + PANEL_W - 12 - val_surf.get_width() - 2 * BTN_SIZE - 12
+        bx_plus = bx_minus + BTN_SIZE + BTN_PAD
+
+        _draw_button(screen, font, bx_minus, by, BTN_SIZE, BTN_SIZE, "−", f"tun:{i}:-")
+        _draw_button(screen, font, bx_plus, by, BTN_SIZE, BTN_SIZE, "+", f"tun:{i}:+")
+        y += ROW_H
+
+
+def handle_ui_click(sim, action):
+    if action == "act:toggle_pause":
+        return ("toggle_pause",)
+    if action == "act:reset":
+        return ("reset",)
+    if action == "act:shot":
+        return ("screenshot",)
+    if action == "act:wipe20":
+        return ("wipe", 0.20)
+    if action.startswith("tun:"):
+        # action format: "tun:<index>:+/-"
+        _, idx, pm = action.split(":")
+        idx = int(idx)
+        direction = +1 if pm == "+" else -1
+        tune_adjust(idx, direction, big=False)  # small step via touch
+        return ("noop",)
+    return ("noop",)
+
+
+# -------------------- Draw whole frame --------------------
 def draw(
     sim: Simulation,
     screen: pygame.Surface,
@@ -800,34 +882,20 @@ def draw(
     )
     draw_graph(screen, history, x=10, y=150, w=260, h=70)
 
-    # Tuner HUD
-    y0 = 230
-    for i, (name, getter, _setter, _s, _bs, fmt) in enumerate(TUNABLES):
-        prefix = ">" if i == tune_idx else " "
-        screen.blit(
-            font.render(f"{prefix} [{i+1}] {name}: {fmt(getter())}", True, HUD_COLOR),
-            (10, y0 + i * 18),
-        )
+    # Touch panel (builds button hitboxes)
+    draw_ui_panel(screen, sim, font)
 
 
-# -------------------- Main (HyperPixel fullscreen) --------------------
+# -------------------- Main --------------------
 def main():
     pygame.init()
-
-    # Optional: on Pi, these can help. Comment out if your env doesn't need them.
-    # os.environ.setdefault("SDL_VIDEODRIVER", "kmsdrm")  # Pi OS Bullseye/Bookworm
-    # os.environ.setdefault("SDL_FBDEV", "/dev/fb0")      # Legacy fbdev fallback
 
     flags = pygame.FULLSCREEN if FULLSCREEN_ON_PI else 0
     window = pygame.display.set_mode((DISPLAY_W, DISPLAY_H), flags)
     pygame.display.set_caption("Amigos — HyperPixel 800x480")
-
-    # Hide mouse on kiosk display (toggle as you like)
     pygame.mouse.set_visible(True)
 
-    # We render directly to the window—no scaling layer needed
     screen = window
-
     clock = pygame.time.Clock()
     sim = Simulation(INITIAL_AMIGOS)
 
@@ -863,7 +931,6 @@ def main():
                     print(f"Saved {path}")
                 elif e.key == pygame.K_k:
                     wipe_fraction(sim, 0.20)
-
                 elif e.key in (
                     pygame.K_1,
                     pygame.K_2,
@@ -879,12 +946,31 @@ def main():
                     tune_adjust(tune_idx, +1, big=big)
 
             elif e.type == pygame.MOUSEBUTTONDOWN:
-                if e.button == 1:  # left: add food clump
-                    sim.food.scatter(
-                        mx, my, FOOD_CLUMP_LEFT_CLICK, FOOD_RADIUS_ON_CLICK
-                    )
-                elif e.button == 3:  # right: kill burst
-                    kill_burst(sim, mx, my)
+                if e.button == 1:
+                    # Check UI buttons first
+                    for rect, action in ui_buttons:
+                        if rect.collidepoint(mx, my):
+                            result = handle_ui_click(sim, action)
+                            cmd = result[0]
+                            if cmd == "toggle_pause":
+                                paused = not paused
+                            elif cmd == "reset":
+                                sim.reset(INITIAL_AMIGOS)
+                                run_peak = len(sim.amigos)
+                                pop_history = []
+                            elif cmd == "screenshot":
+                                path = f"amigos_{sim.tick:07d}.png"
+                                pygame.image.save(screen, path)
+                                print(f"Saved {path}")
+                            elif cmd == "wipe":
+                                wipe_fraction(sim, result[1])
+                            # If a button was pressed, don't also drop food
+                            break
+                    else:
+                        # No UI button hit: drop food at tap
+                        sim.food.scatter(
+                            mx, my, FOOD_CLUMP_LEFT_CLICK, FOOD_RADIUS_ON_CLICK
+                        )
 
         if not paused:
             sim.step()
@@ -933,6 +1019,7 @@ def main():
     pygame.quit()
 
 
+# -------------------- Misc helpers --------------------
 def find_nearest(amigos, mx, my, max_dist=20):
     best = None
     best_d2 = (max_dist + 1) ** 2
