@@ -15,7 +15,7 @@ FULLSCREEN_ON_PI = True  # set False on desktop while debugging
 FPS = 60
 
 # -------------------- Simulation Config --------------------
-INITIAL_AMIGOS = 20
+INITIAL_AMIGOS = 10
 
 AMIGO_SIZE = 4  # editable via UI
 COLLISION_SIZE = 4  # editable via UI
@@ -627,7 +627,7 @@ def draw_death_blips(screen, blips):
 
 # -------------------- Config Panel (verbose) --------------------
 CTRL_VISIBLE = False  # toggled by config button
-PANEL_H = 250
+PANEL_H = 300
 CTRL_BG = (16, 22, 28)
 CTRL_LINE = (40, 48, 56)
 BTN_BG = (40, 48, 56)
@@ -751,6 +751,9 @@ def build_config(font):
         y += btn_h + row_gap
 
     # Build rows with verbose labels
+    add_row(
+        "amigo start",
+    )
     add_row("Food spawn", f"{FOOD_BACKGROUND_BURST}", "Food")
     add_row("Base metabolism", f"{BASE_METABOLISM:.4f}", "Meta")
     add_row("Move cost factor", f"{MOVE_COST_FACTOR:.4f}", "Move")
