@@ -627,7 +627,7 @@ def draw_death_blips(screen, blips):
 
 # -------------------- Config Panel (verbose) --------------------
 CTRL_VISIBLE = False  # toggled by config button
-PANEL_H = 170
+PANEL_H = 250
 CTRL_BG = (16, 22, 28)
 CTRL_LINE = (40, 48, 56)
 BTN_BG = (40, 48, 56)
@@ -728,8 +728,8 @@ def build_config(font):
 
     # Column sizes
     label_w = 220
-    btn_w = 36
-    btn_h = 28
+    btn_w = 40
+    btn_h = 35
     col_gap = 8
     row_gap = 8
 
