@@ -446,7 +446,7 @@ class Simulation:
                 BIG_DIRVAR_JUMP_STD,
                 random,
             ),
-            *DIRVAR_RANGE,
+            *DIR_VAR_RANGE,
         )
         bias_strength = clamp(
             self._mutate_with_bias(
