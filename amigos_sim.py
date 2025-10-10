@@ -847,6 +847,13 @@ def main():
         # Build UI (reflects current CTRL_VISIBLE and live values)
         buttons, labels, values = build_config(font)
 
+        # Panel rect for swallowing background taps when the panel is open
+        panel_rect = (
+            pygame.Rect(0, DISPLAY_H - PANEL_H, DISPLAY_W, PANEL_H)
+            if CTRL_VISIBLE
+            else None
+        )
+
         for e in pygame.event.get():
             if e.type == pygame.QUIT:
                 running = False
@@ -861,10 +868,19 @@ def main():
                             paused = handle_button_click(b, sim, paused)
                             clicked_control = True
                             break
-                    if not clicked_control:
-                        sim.food.scatter(
-                            mx, my, FOOD_CLUMP_LEFT_CLICK, FOOD_RADIUS_ON_CLICK
-                        )
+
+                    if clicked_control:
+                        # handled by a UI button — do nothing else
+                        pass
+                    else:
+                        # If panel is open and we tapped inside its background, swallow the tap
+                        if panel_rect and panel_rect.collidepoint(mx, my):
+                            pass  # ignore background tap so the panel stays open
+                        else:
+                            # world tap: add food as before
+                            sim.food.scatter(
+                                mx, my, FOOD_CLUMP_LEFT_CLICK, FOOD_RADIUS_ON_CLICK
+                            )
 
         # Hover states (visual only)
         for b in buttons:
