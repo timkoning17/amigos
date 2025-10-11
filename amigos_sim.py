@@ -728,8 +728,8 @@ def build_config(font):
 
     # Column sizes
     label_w = 220
-    btn_w = 40
-    btn_h = 35
+    btn_w = 60
+    btn_h = 60
     col_gap = 8
     row_gap = 8
 
