@@ -9,7 +9,7 @@ import numpy as np
 import pygame
 
 # -------------------- Display / App --------------------
-DISPLAY_W, DISPLAY_H = 480, 800  # HyperPixel PORTRAIT
+DISPLAY_W, DISPLAY_H = 800, 480  # HyperPixel PORTRAIT
 GRID_W, GRID_H = DISPLAY_W, DISPLAY_H
 FULLSCREEN_ON_PI = True  # set False on desktop while debugging
 FPS = 60
