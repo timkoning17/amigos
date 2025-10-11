@@ -714,7 +714,9 @@ def build_config(font):
 
     # Config toggle button (always visible)
     t_size = 36
-    toggle_rect = pygame.Rect(8, DISPLAY_H - PANEL_H - t_size - 8, t_size, t_size)
+    toggle_rect = pygame.Rect(
+        DISPLAY_W - 20, DISPLAY_H - PANEL_H - t_size - 8, t_size, t_size
+    )
     buttons.append(Button(toggle_rect, "toggle", tag="controls", icon="config"))
 
     if not CTRL_VISIBLE:
