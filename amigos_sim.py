@@ -627,7 +627,7 @@ def draw_death_blips(screen, blips):
 
 # -------------------- Config Panel (verbose) --------------------
 CTRL_VISIBLE = False  # toggled by config button
-PANEL_H = 300
+PANEL_H = 400
 CTRL_BG = (16, 22, 28)
 CTRL_LINE = (40, 48, 56)
 BTN_BG = (40, 48, 56)
